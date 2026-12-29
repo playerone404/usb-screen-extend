@@ -166,9 +166,12 @@ class StreamSession(
 
         outgoing.clear()
         val codec = createDecoder(w, h)
+        // connected must be set before the drain thread starts: drain() and
+        // queueFrame() loop on it, and starting the thread first was a race
+        // where the drainer could exit immediately (black screen + stalled link).
+        connected = true
         val drainer = thread(name = "ss-drain") { drain(codec) }
         val writer = thread(name = "ss-write") { writeLoop(out) }
-        connected = true
         onStatus(null)
         try {
             var buf = ByteArray(1 shl 18)
@@ -261,7 +264,7 @@ class StreamSession(
     /** Show every decoded frame immediately; never wait for a presentation time. */
     private fun drain(codec: MediaCodec) {
         val info = MediaCodec.BufferInfo()
-        while (connected) {
+        while (running) {
             try {
                 val index = codec.dequeueOutputBuffer(info, 10_000)
                 if (index >= 0) codec.releaseOutputBuffer(index, true)
